@@ -1,0 +1,286 @@
+================================================================================
+ONLINE FOOD DELIVERY SYSTEM — FRONTEND IMPLEMENTATION SPECIFICATION
+================================================================================
+Tech Stack: React.js (18+), React Router, Axios, Context API (or Redux Toolkit),
+            JWT-based auth, CSS/Tailwind (or MUI/Bootstrap), Vite/CRA
+Project Type: Customer + Restaurant Owner web client consuming the Spring Boot
+              backend REST API described in Backend_Implementation.txt
+Matches Resume Bullets:
+  - Full-stack food ordering platform: order placement, restaurant management,
+    user authentication (frontend UI + integration)
+  - Secure login/authentication flow talking to Spring Security/JWT backend
+  - Order placement, payment validation, live order status updates (UI)
+================================================================================
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+Build a React.js single-page application with two primary user experiences:
+  1. CUSTOMER app: browse restaurants, view menus, add to cart, place orders,
+     make payment, track order status, view order history.
+  2. RESTAURANT OWNER dashboard: manage restaurant profile, manage menu items,
+     view incoming orders, update order status.
+Both share the same login/registration flow, routed by role after auth.
+
+--------------------------------------------------------------------------------
+2. PROJECT STRUCTURE
+--------------------------------------------------------------------------------
+food-delivery-frontend/
+├── package.json
+├── vite.config.js (or CRA equivalent)
+├── .env                          (VITE_API_BASE_URL=http://localhost:8080/api)
+├── src/
+│   ├── main.jsx
+│   ├── App.jsx
+│   ├── api/
+│   │   ├── axiosInstance.js       (base config + JWT interceptor)
+│   │   ├── authApi.js
+│   │   ├── restaurantApi.js
+│   │   ├── menuItemApi.js
+│   │   ├── orderApi.js
+│   │   └── paymentApi.js
+│   ├── context/
+│   │   ├── AuthContext.jsx        (user, token, login, logout, isAuthenticated)
+│   │   └── CartContext.jsx        (cart items, add/remove/update qty, total)
+│   ├── hooks/
+│   │   ├── useAuth.js
+│   │   ├── useCart.js
+│   │   └── useFetch.js
+│   ├── components/
+│   │   ├── common/
+│   │   │   ├── Navbar.jsx
+│   │   │   ├── Footer.jsx
+│   │   │   ├── ProtectedRoute.jsx  (role-based route guard)
+│   │   │   ├── LoadingSpinner.jsx
+│   │   │   ├── ErrorBanner.jsx
+│   │   │   └── Toast.jsx
+│   │   ├── restaurant/
+│   │   │   ├── RestaurantCard.jsx
+│   │   │   ├── RestaurantList.jsx
+│   │   │   ├── RestaurantForm.jsx   (create/edit — owner)
+│   │   │   └── MenuItemForm.jsx     (create/edit — owner)
+│   │   ├── menu/
+│   │   │   ├── MenuList.jsx
+│   │   │   └── MenuItemCard.jsx
+│   │   ├── cart/
+│   │   │   ├── CartDrawer.jsx
+│   │   │   └── CartItemRow.jsx
+│   │   ├── order/
+│   │   │   ├── OrderSummary.jsx
+│   │   │   ├── OrderCard.jsx
+│   │   │   ├── OrderStatusBadge.jsx
+│   │   │   └── OrderTracker.jsx     (visual status stepper)
+│   │   └── payment/
+│   │       ├── PaymentForm.jsx
+│   │       └── PaymentMethodSelector.jsx
+│   ├── pages/
+│   │   ├── auth/
+│   │   │   ├── LoginPage.jsx
+│   │   │   └── RegisterPage.jsx
+│   │   ├── customer/
+│   │   │   ├── HomePage.jsx             (restaurant listing/search)
+│   │   │   ├── RestaurantDetailPage.jsx (menu + add to cart)
+│   │   │   ├── CheckoutPage.jsx         (order summary + payment)
+│   │   │   ├── OrderHistoryPage.jsx
+│   │   │   └── OrderTrackingPage.jsx
+│   │   ├── owner/
+│   │   │   ├── OwnerDashboardPage.jsx
+│   │   │   ├── ManageRestaurantPage.jsx
+│   │   │   ├── ManageMenuPage.jsx
+│   │   │   └── IncomingOrdersPage.jsx
+│   │   └── NotFoundPage.jsx
+│   ├── utils/
+│   │   ├── validators.js           (email/password/form validation)
+│   │   ├── formatCurrency.js
+│   │   └── constants.js            (OrderStatus enum, roles, API routes)
+│   ├── styles/
+│   │   └── (global CSS or Tailwind config)
+│   └── tests/
+│       ├── LoginPage.test.jsx
+│       ├── CartContext.test.jsx
+│       ├── OrderCard.test.jsx
+│       └── axiosInstance.test.js
+└── public/
+
+--------------------------------------------------------------------------------
+3. AUTHENTICATION FLOW (integrates with Spring Security/JWT backend)
+--------------------------------------------------------------------------------
+- AuthContext holds: { user, token, login(), logout(), register(), loading }.
+- On login/register success, store JWT in memory + localStorage (or httpOnly
+  cookie if backend supports it — mention both options, prefer memory + short-
+  lived refresh strategy for security-conscious design).
+- axiosInstance.js attaches `Authorization: Bearer <token>` via request
+  interceptor; a response interceptor catches 401s and force-logs-out /
+  redirects to /login.
+- ProtectedRoute.jsx wraps role-restricted routes:
+    <ProtectedRoute roles={['CUSTOMER']}> ... </ProtectedRoute>
+    <ProtectedRoute roles={['RESTAURANT_OWNER']}> ... </ProtectedRoute>
+  Redirects unauthenticated users to /login, and unauthorized-role users to a
+  403/NotFound page.
+- Registration form fields: name, email, password, confirm password, phone,
+  role selector (Customer / Restaurant Owner), address.
+  Client-side validation: email format, password strength (min 8 chars, at
+  least 1 number), password match — mirrors backend Bean Validation rules so
+  errors surface instantly without a round trip.
+- Login form: email + password, "remember me" optional, inline error display
+  on 401 (invalid credentials) using ErrorBanner.
+
+--------------------------------------------------------------------------------
+4. ROUTING (React Router v6)
+--------------------------------------------------------------------------------
+/                          -> HomePage (public, restaurant listing)
+/login                     -> LoginPage
+/register                  -> RegisterPage
+/restaurants/:id           -> RestaurantDetailPage (public browse, login
+                              required to add to cart/checkout)
+/checkout                  -> CheckoutPage (protected: CUSTOMER)
+/orders                    -> OrderHistoryPage (protected: CUSTOMER)
+/orders/:id/track          -> OrderTrackingPage (protected: CUSTOMER)
+/owner/dashboard           -> OwnerDashboardPage (protected: RESTAURANT_OWNER)
+/owner/restaurant          -> ManageRestaurantPage (protected: RESTAURANT_OWNER)
+/owner/menu                -> ManageMenuPage (protected: RESTAURANT_OWNER)
+/owner/orders              -> IncomingOrdersPage (protected: RESTAURANT_OWNER)
+*                          -> NotFoundPage
+
+--------------------------------------------------------------------------------
+5. CORE FEATURE WORKFLOWS
+--------------------------------------------------------------------------------
+A) BROWSE & ADD TO CART
+   - HomePage fetches GET /api/restaurants (with optional search/cuisine
+     filter query params), renders RestaurantCard grid.
+   - RestaurantDetailPage fetches GET /api/restaurants/{id} and
+     GET /api/restaurants/{id}/menu; renders MenuList of MenuItemCard, each
+     with an "Add to Cart" button wired to CartContext.addItem().
+   - CartContext keeps { restaurantId, items: [{menuItemId, name, price, qty}] }
+     in memory; enforce single-restaurant-per-cart (warn/confirm before
+     clearing cart if user adds an item from a different restaurant).
+
+B) CHECKOUT & ORDER PLACEMENT
+   - CheckoutPage shows OrderSummary (line items, computed subtotal — but the
+     authoritative total always comes back from the backend response, never
+     trust the client-computed total for the final charge).
+   - On "Place Order": POST /api/orders with { restaurantId, items: [{menuItemId,
+     quantity}], deliveryAddress }.
+   - On success, navigate to PaymentForm (or directly render inline) to
+     POST /api/payments with { orderId, amount, paymentMethod }.
+   - Handle payment failure gracefully (PaymentFailedException from backend):
+     show retry option, keep order in PLACED state, don't clear cart until
+     payment success.
+   - On payment success, clear cart, redirect to OrderTrackingPage.
+
+C) ORDER TRACKING & HISTORY
+   - OrderHistoryPage: GET /api/orders/customer/{customerId}, list OrderCard
+     items with OrderStatusBadge (color-coded: PLACED=gray, CONFIRMED=blue,
+     PREPARING=yellow, OUT_FOR_DELIVERY=orange, DELIVERED=green,
+     CANCELLED=red).
+   - OrderTrackingPage: GET /api/orders/{id}; OrderTracker renders a horizontal
+     stepper reflecting the current status. Poll every 15-30s (setInterval +
+     cleanup in useEffect) or upgrade later to WebSocket/STOMP push updates for
+     real-time tracking (mention as a "future enhancement using WebSockets,"
+     which also ties nicely to your existing WebSocket experience).
+   - Cancel button visible only when status === 'PLACED'; calls
+     PUT /api/orders/{id}/cancel.
+
+D) RESTAURANT OWNER — MANAGEMENT
+   - ManageRestaurantPage: RestaurantForm to create/update the owner's
+     restaurant profile (name, description, address, cuisine type).
+   - ManageMenuPage: list existing MenuItems with edit/delete/toggle-available
+     actions; MenuItemForm for create/update (name, description, price,
+     category, availability, image upload/URL).
+   - IncomingOrdersPage: GET /api/orders/restaurant/{restaurantId}; list orders
+     with a status-update dropdown constrained to valid next states (mirror the
+     backend's state machine client-side so invalid transitions are disabled
+     in the UI, not just rejected server-side) -> PUT /api/orders/{id}/status.
+
+--------------------------------------------------------------------------------
+6. STATE MANAGEMENT
+--------------------------------------------------------------------------------
+- AuthContext + CartContext via React Context API is sufficient for this app's
+  scope (two shared pieces of global state). Note in the writeup that Redux
+  Toolkit is an alternative if you want to name-drop it for larger-scale state,
+  but Context + hooks keeps the codebase lean and easy to explain in an
+  interview.
+- Local component state (useState) for form inputs, loading/error flags per
+  page.
+- useFetch custom hook standardizes GET calls: { data, loading, error, refetch }.
+
+--------------------------------------------------------------------------------
+7. UI/UX NOTES
+--------------------------------------------------------------------------------
+- Responsive design (mobile-first grid for restaurant/menu cards).
+- Toast notifications for success/error events (order placed, payment failed,
+  menu item updated, etc.).
+- Skeleton loaders / LoadingSpinner during API calls.
+- Form validation errors shown inline under each field, not just as a toast.
+- Empty states: "No restaurants found", "Your cart is empty", "No orders yet".
+- Accessibility: proper label/input associations, button aria-labels, focus
+  states on interactive elements.
+
+--------------------------------------------------------------------------------
+8. API INTEGRATION LAYER (example pattern)
+--------------------------------------------------------------------------------
+// api/axiosInstance.js
+import axios from 'axios';
+const instance = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
+instance.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token');
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+instance.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err.response?.status === 401) {
+      localStorage.removeItem('token');
+      window.location.href = '/login';
+    }
+    return Promise.reject(err);
+  }
+);
+export default instance;
+
+// api/orderApi.js
+export const placeOrder = (payload) => axiosInstance.post('/orders', payload);
+export const getOrderById = (id) => axiosInstance.get(`/orders/${id}`);
+export const getCustomerOrders = (customerId) =>
+  axiosInstance.get(`/orders/customer/${customerId}`);
+export const updateOrderStatus = (id, status) =>
+  axiosInstance.put(`/orders/${id}/status`, { status });
+export const cancelOrder = (id) => axiosInstance.put(`/orders/${id}/cancel`);
+
+--------------------------------------------------------------------------------
+9. TESTING (React Testing Library + Jest/Vitest)
+--------------------------------------------------------------------------------
+- LoginPage.test.jsx: renders form, shows validation error on empty submit,
+  calls authApi.login on valid submit, redirects on success.
+- CartContext.test.jsx: addItem increases total correctly, adding item from a
+  different restaurant prompts cart-clear confirmation.
+- OrderCard.test.jsx: renders correct OrderStatusBadge color per status prop.
+- axiosInstance.test.js: request interceptor attaches Authorization header when
+  token present; response interceptor clears token and redirects on 401.
+- Mock axios calls with jest.mock('axios') or msw (Mock Service Worker) for
+  more realistic integration-style component tests.
+
+--------------------------------------------------------------------------------
+10. STEP-BY-STEP BUILD ORDER (for Antigravity execution)
+--------------------------------------------------------------------------------
+1. Scaffold React app (Vite recommended) with React Router, Axios installed.
+2. Set up axiosInstance.js with interceptors pointing at the backend base URL.
+3. Build AuthContext + LoginPage + RegisterPage; wire up to /api/auth/*.
+4. Build ProtectedRoute + role-based routing skeleton in App.jsx.
+5. Build HomePage + RestaurantCard/List consuming GET /api/restaurants.
+6. Build RestaurantDetailPage + MenuList/MenuItemCard + CartContext.
+7. Build CheckoutPage + PaymentForm, wire to /api/orders and /api/payments.
+8. Build OrderHistoryPage + OrderTrackingPage with polling for status updates.
+9. Build Owner dashboard pages: ManageRestaurantPage, ManageMenuPage,
+   IncomingOrdersPage, wired to the respective owner-only endpoints.
+10. Add toasts, loading states, empty states, and form validation across all
+    pages.
+11. Write component tests for auth, cart, and order components.
+12. Polish responsive styling and do an end-to-end manual test against the
+    live backend (register -> browse -> order -> pay -> track -> owner updates
+    status -> customer sees updated status).
+
+================================================================================
+END OF FRONTEND SPECIFICATION
+================================================================================

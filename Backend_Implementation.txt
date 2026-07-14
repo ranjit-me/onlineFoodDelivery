@@ -1,0 +1,433 @@
+================================================================================
+ONLINE FOOD DELIVERY SYSTEM — BACKEND IMPLEMENTATION SPECIFICATION
+================================================================================
+Tech Stack: Java 17, Spring Boot 3.x, Hibernate (JPA), Spring Security, MySQL,
+            JWT, JUnit 5, Mockito, Maven
+Project Type: RESTful backend for a full-stack food ordering platform
+Matches Resume Bullets:
+  - Full-stack food ordering platform: order placement, restaurant management,
+    user authentication
+  - Secure login/authentication via Spring Security, access control, safe data
+    handling
+  - Order placement, payment validation, order status update logic
+  - 20+ unit/integration tests (JUnit 5 + Mockito) for order, restaurant, user
+    services
+  - Hibernate + MySQL with optimized queries for transactional workloads
+================================================================================
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+Build a Spring Boot REST API that powers an online food delivery platform with
+three core domains:
+  1. User Management & Authentication (customers, restaurant owners, admins)
+  2. Restaurant & Menu Management
+  3. Order Placement, Payment Validation & Order Status Tracking
+
+The backend exposes REST endpoints consumed by a React.js frontend. Security is
+handled via Spring Security + JWT (stateless). Data is persisted in MySQL via
+Hibernate/JPA with optimized, indexed queries for transactional consistency.
+
+--------------------------------------------------------------------------------
+2. PROJECT STRUCTURE (Maven, package-by-feature)
+--------------------------------------------------------------------------------
+food-delivery-backend/
+├── pom.xml
+├── src/main/java/com/fooddelivery/
+│   ├── FoodDeliveryApplication.java
+│   ├── config/
+│   │   ├── SecurityConfig.java
+│   │   ├── JwtAuthenticationFilter.java
+│   │   ├── JwtTokenProvider.java
+│   │   ├── PasswordEncoderConfig.java
+│   │   ├── CorsConfig.java
+│   │   └── SwaggerConfig.java
+│   ├── user/
+│   │   ├── User.java
+│   │   ├── Role.java (enum: CUSTOMER, RESTAURANT_OWNER, ADMIN)
+│   │   ├── UserRepository.java
+│   │   ├── UserService.java
+│   │   ├── UserServiceImpl.java
+│   │   ├── UserController.java
+│   │   ├── AuthController.java
+│   │   ├── dto/
+│   │   │   ├── RegisterRequest.java
+│   │   │   ├── LoginRequest.java
+│   │   │   ├── AuthResponse.java
+│   │   │   └── UserResponse.java
+│   │   └── CustomUserDetailsService.java
+│   ├── restaurant/
+│   │   ├── Restaurant.java
+│   │   ├── MenuItem.java
+│   │   ├── RestaurantRepository.java
+│   │   ├── MenuItemRepository.java
+│   │   ├── RestaurantService.java
+│   │   ├── RestaurantServiceImpl.java
+│   │   ├── RestaurantController.java
+│   │   ├── MenuItemController.java
+│   │   └── dto/
+│   │       ├── RestaurantRequest.java
+│   │       ├── RestaurantResponse.java
+│   │       ├── MenuItemRequest.java
+│   │       └── MenuItemResponse.java
+│   ├── order/
+│   │   ├── Order.java
+│   │   ├── OrderItem.java
+│   │   ├── OrderStatus.java (enum: PLACED, CONFIRMED, PREPARING,
+│   │   │                     OUT_FOR_DELIVERY, DELIVERED, CANCELLED)
+│   │   ├── OrderRepository.java
+│   │   ├── OrderItemRepository.java
+│   │   ├── OrderService.java
+│   │   ├── OrderServiceImpl.java
+│   │   ├── OrderController.java
+│   │   └── dto/
+│   │       ├── PlaceOrderRequest.java
+│   │       ├── OrderResponse.java
+│   │       ├── OrderItemRequest.java
+│   │       └── UpdateOrderStatusRequest.java
+│   ├── payment/
+│   │   ├── Payment.java
+│   │   ├── PaymentStatus.java (enum: PENDING, SUCCESS, FAILED, REFUNDED)
+│   │   ├── PaymentMethod.java (enum: CARD, UPI, COD, WALLET)
+│   │   ├── PaymentRepository.java
+│   │   ├── PaymentService.java
+│   │   ├── PaymentServiceImpl.java
+│   │   ├── PaymentController.java
+│   │   └── dto/
+│   │       ├── PaymentRequest.java
+│   │       └── PaymentResponse.java
+│   ├── common/
+│   │   ├── exception/
+│   │   │   ├── ResourceNotFoundException.java
+│   │   │   ├── InvalidOrderStateException.java
+│   │   │   ├── PaymentFailedException.java
+│   │   │   ├── UnauthorizedActionException.java
+│   │   │   └── GlobalExceptionHandler.java (@ControllerAdvice)
+│   │   ├── response/
+│   │   │   └── ApiResponse.java (generic wrapper: success, message, data)
+│   │   └── util/
+│   │       └── OrderNumberGenerator.java
+│   └── security/
+│       ├── JwtUtils.java
+│       └── SecurityConstants.java
+├── src/main/resources/
+│   ├── application.yml
+│   ├── application-dev.yml
+│   ├── application-prod.yml
+│   └── data.sql (optional seed data)
+└── src/test/java/com/fooddelivery/
+    ├── user/UserServiceTest.java
+    ├── user/AuthControllerTest.java
+    ├── restaurant/RestaurantServiceTest.java
+    ├── restaurant/MenuItemServiceTest.java
+    ├── order/OrderServiceTest.java
+    ├── order/OrderControllerIntegrationTest.java
+    └── payment/PaymentServiceTest.java
+
+--------------------------------------------------------------------------------
+3. DATABASE SCHEMA (MySQL via Hibernate)
+--------------------------------------------------------------------------------
+Table: users
+  id BIGINT PK AUTO_INCREMENT
+  name VARCHAR(100) NOT NULL
+  email VARCHAR(150) UNIQUE NOT NULL  -- indexed
+  password VARCHAR(255) NOT NULL      -- BCrypt hash
+  phone VARCHAR(15)
+  role VARCHAR(20) NOT NULL           -- CUSTOMER / RESTAURANT_OWNER / ADMIN
+  address VARCHAR(255)
+  created_at TIMESTAMP
+  updated_at TIMESTAMP
+
+Table: restaurants
+  id BIGINT PK AUTO_INCREMENT
+  owner_id BIGINT FK -> users.id
+  name VARCHAR(150) NOT NULL
+  description VARCHAR(500)
+  address VARCHAR(255)
+  cuisine_type VARCHAR(100)
+  rating DECIMAL(2,1) DEFAULT 0.0
+  is_active BOOLEAN DEFAULT TRUE
+  created_at TIMESTAMP
+  INDEX idx_restaurant_owner (owner_id)
+
+Table: menu_items
+  id BIGINT PK AUTO_INCREMENT
+  restaurant_id BIGINT FK -> restaurants.id
+  name VARCHAR(150) NOT NULL
+  description VARCHAR(500)
+  price DECIMAL(10,2) NOT NULL
+  category VARCHAR(50)               -- e.g., STARTER, MAIN_COURSE, DESSERT
+  is_available BOOLEAN DEFAULT TRUE
+  image_url VARCHAR(255)
+  INDEX idx_menu_restaurant (restaurant_id)
+
+Table: orders
+  id BIGINT PK AUTO_INCREMENT
+  order_number VARCHAR(20) UNIQUE NOT NULL
+  customer_id BIGINT FK -> users.id
+  restaurant_id BIGINT FK -> restaurants.id
+  total_amount DECIMAL(10,2) NOT NULL
+  status VARCHAR(30) NOT NULL          -- PLACED/CONFIRMED/PREPARING/...
+  delivery_address VARCHAR(255)
+  created_at TIMESTAMP
+  updated_at TIMESTAMP
+  INDEX idx_order_customer (customer_id)
+  INDEX idx_order_restaurant (restaurant_id)
+  INDEX idx_order_status (status)
+
+Table: order_items
+  id BIGINT PK AUTO_INCREMENT
+  order_id BIGINT FK -> orders.id
+  menu_item_id BIGINT FK -> menu_items.id
+  quantity INT NOT NULL
+  price_at_order_time DECIMAL(10,2) NOT NULL
+  INDEX idx_orderitem_order (order_id)
+
+Table: payments
+  id BIGINT PK AUTO_INCREMENT
+  order_id BIGINT FK -> orders.id UNIQUE
+  amount DECIMAL(10,2) NOT NULL
+  payment_method VARCHAR(20) NOT NULL  -- CARD/UPI/COD/WALLET
+  status VARCHAR(20) NOT NULL          -- PENDING/SUCCESS/FAILED/REFUNDED
+  transaction_ref VARCHAR(100)
+  created_at TIMESTAMP
+
+NOTES ON OPTIMIZATION:
+  - Use @Index on frequently filtered columns (customer_id, restaurant_id, status).
+  - Use FetchType.LAZY on all @ManyToOne/@OneToMany relations to avoid N+1 issues;
+    use @EntityGraph or JOIN FETCH JPQL for the specific endpoints that need
+    eager loading (e.g., fetching an order with its items and restaurant in one
+    query).
+  - Wrap order placement + payment logic in a single @Transactional method so a
+    failure rolls back both the order and its items consistently.
+  - Use pessimistic/optimistic locking (@Version field on MenuItem or Order) if
+    concurrent stock/status updates are a concern — mention this as a "future
+    enhancement" if not implemented, since it demonstrates system design maturity.
+
+--------------------------------------------------------------------------------
+4. AUTHENTICATION & SECURITY (Spring Security + JWT)
+--------------------------------------------------------------------------------
+- Stateless JWT-based authentication (no server-side session).
+- Password hashing via BCryptPasswordEncoder.
+- SecurityConfig.java:
+    * Disable CSRF (stateless API)
+    * Configure SessionCreationPolicy.STATELESS
+    * Public endpoints: /api/auth/register, /api/auth/login,
+      /api/restaurants (GET only), /api/restaurants/{id}/menu (GET only)
+    * Role-protected endpoints:
+        - /api/restaurants/** (POST/PUT/DELETE) -> ROLE_RESTAURANT_OWNER, ROLE_ADMIN
+        - /api/orders/**  -> authenticated users only
+        - /api/orders/{id}/status -> ROLE_RESTAURANT_OWNER, ROLE_ADMIN
+        - /api/admin/** -> ROLE_ADMIN
+    * Add JwtAuthenticationFilter before UsernamePasswordAuthenticationFilter.
+- JwtTokenProvider.java: generate token (HS256, expiry ~24h), validate token,
+  extract username/roles from claims.
+- AuthController:
+    POST /api/auth/register  -> validate unique email, hash password, save user,
+                                 return JWT + user info
+    POST /api/auth/login     -> authenticate via AuthenticationManager, issue JWT
+- CustomUserDetailsService implements UserDetailsService, loads user by email.
+- Method-level security: use @PreAuthorize("hasRole('RESTAURANT_OWNER')") on
+  controller methods that modify restaurant/menu data, and
+  @PreAuthorize("#userId == authentication.principal.id or hasRole('ADMIN')")
+  style checks to ensure a customer can only view/cancel their own orders.
+- Input validation: use Jakarta Bean Validation (@NotBlank, @Email, @Positive,
+  @Size) on all DTOs; return structured 400 errors via GlobalExceptionHandler.
+- Never expose password field in any response DTO.
+
+--------------------------------------------------------------------------------
+5. CORE API ENDPOINTS
+--------------------------------------------------------------------------------
+AUTH
+  POST   /api/auth/register
+  POST   /api/auth/login
+  GET    /api/auth/me                      (current logged-in user)
+
+USERS
+  GET    /api/users/{id}                   (self or admin)
+  PUT    /api/users/{id}                   (update profile)
+
+RESTAURANTS
+  GET    /api/restaurants                  (list/search/filter by cuisine)
+  GET    /api/restaurants/{id}
+  POST   /api/restaurants                  (owner only)
+  PUT    /api/restaurants/{id}             (owner only)
+  DELETE /api/restaurants/{id}             (owner/admin only)
+  GET    /api/restaurants/{id}/menu
+
+MENU ITEMS
+  POST   /api/restaurants/{id}/menu        (owner only)
+  PUT    /api/menu-items/{itemId}          (owner only)
+  DELETE /api/menu-items/{itemId}          (owner only)
+
+ORDERS
+  POST   /api/orders                       (place order — customer)
+  GET    /api/orders/{id}
+  GET    /api/orders/customer/{customerId} (order history)
+  GET    /api/orders/restaurant/{restaurantId} (owner's incoming orders)
+  PUT    /api/orders/{id}/status           (owner/admin — update status)
+  PUT    /api/orders/{id}/cancel           (customer — only if status=PLACED)
+
+PAYMENTS
+  POST   /api/payments                     (validate & process payment for order)
+  GET    /api/payments/order/{orderId}
+
+--------------------------------------------------------------------------------
+6. SERVICE LAYER LOGIC (KEY BUSINESS RULES)
+--------------------------------------------------------------------------------
+ORDER PLACEMENT (OrderServiceImpl.placeOrder):
+  1. Validate customer exists and restaurant is active.
+  2. Validate every requested menu item belongs to the given restaurant and is
+     available (isAvailable = true). Throw ResourceNotFoundException /
+     InvalidOrderStateException otherwise.
+  3. Calculate total_amount server-side from current menu item prices — never
+     trust price sent from the frontend (safe data handling).
+  4. Generate unique order_number (e.g., ORD-YYYYMMDD-XXXXX via
+     OrderNumberGenerator).
+  5. Persist Order with status = PLACED, then persist each OrderItem with
+     price_at_order_time captured at order time (so future price changes don't
+     alter historical orders).
+  6. Wrap steps 2–5 in a single @Transactional method.
+  7. Return OrderResponse DTO with computed total and item breakdown.
+
+PAYMENT VALIDATION (PaymentServiceImpl.processPayment):
+  1. Fetch order; verify order belongs to the requesting customer.
+  2. Verify order.status == PLACED (cannot pay for a cancelled/delivered order).
+  3. Verify payment.amount == order.total_amount (reject mismatched amounts to
+     prevent tampering).
+  4. Simulate/validate payment method-specific rules (e.g., COD requires no
+     external gateway call; CARD/UPI would call a mock/stub gateway — document
+     this as a mocked external dependency, useful for the "mocking external
+     dependencies" resume line and for Mockito tests).
+  5. On success: create Payment row (status=SUCCESS), update Order status to
+     CONFIRMED.
+  6. On failure: create Payment row (status=FAILED), throw PaymentFailedException,
+     order remains in PLACED state so the customer can retry.
+  7. All of this in one @Transactional method to keep Order + Payment consistent.
+
+ORDER STATUS UPDATE (OrderServiceImpl.updateStatus):
+  1. Enforce a valid state machine transition, e.g.:
+     PLACED -> CONFIRMED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+     PLACED -> CANCELLED (customer or owner)
+     CONFIRMED -> CANCELLED (owner only, e.g., item out of stock)
+  2. Reject illegal transitions (e.g., DELIVERED -> PREPARING) by throwing
+     InvalidOrderStateException — this is a good unit-test target.
+  3. Only the owning restaurant's owner or an admin may advance status past
+     PLACED; only the customer may cancel their own PLACED order.
+  4. Persist updated_at timestamp on every transition.
+
+RESTAURANT MANAGEMENT:
+  - Owner can create/update/delete their own restaurant and its menu items only
+    (checked via restaurant.ownerId == currentUser.id).
+  - Soft-delete restaurants (isActive = false) instead of hard delete, so
+    historical orders remain valid.
+
+--------------------------------------------------------------------------------
+7. EXCEPTION HANDLING
+--------------------------------------------------------------------------------
+GlobalExceptionHandler (@ControllerAdvice) maps:
+  - ResourceNotFoundException      -> 404
+  - InvalidOrderStateException     -> 409 Conflict
+  - PaymentFailedException         -> 402 Payment Required / 400
+  - UnauthorizedActionException    -> 403
+  - MethodArgumentNotValidException-> 400 with field-level validation errors
+  - Generic Exception              -> 500 with a generic safe message (never
+    leak stack traces or SQL errors to the client)
+
+All error responses use a consistent ApiResponse<T> wrapper:
+  { "success": false, "message": "...", "data": null, "timestamp": "..." }
+
+--------------------------------------------------------------------------------
+8. TESTING STRATEGY (JUnit 5 + Mockito) — TARGET: 20+ TESTS
+--------------------------------------------------------------------------------
+Use @ExtendWith(MockitoExtension.class) for pure unit tests (service layer with
+mocked repositories), and @SpringBootTest + @AutoConfigureMockMvc + H2 in-memory
+DB (or Testcontainers MySQL) for integration tests on controllers.
+
+UserServiceTest (unit, ~5 tests)
+  - registerUser_success_savesEncodedPassword
+  - registerUser_duplicateEmail_throwsException
+  - loginUser_validCredentials_returnsToken
+  - loginUser_invalidPassword_throwsException
+  - getUserById_notFound_throwsResourceNotFoundException
+
+RestaurantServiceTest (unit, ~4 tests)
+  - createRestaurant_success
+  - updateRestaurant_notOwner_throwsUnauthorizedActionException
+  - deleteRestaurant_softDeletesInsteadOfHardDelete
+  - getRestaurantMenu_returnsOnlyAvailableItems
+
+OrderServiceTest (unit, ~7 tests) — mock OrderRepository, MenuItemRepository,
+RestaurantRepository
+  - placeOrder_validItems_calculatesCorrectTotal
+  - placeOrder_unavailableMenuItem_throwsInvalidOrderStateException
+  - placeOrder_itemFromDifferentRestaurant_throwsException
+  - updateStatus_validTransition_succeeds (PLACED -> CONFIRMED)
+  - updateStatus_invalidTransition_throwsException (DELIVERED -> PREPARING)
+  - cancelOrder_customerOwnsOrderAndStatusPlaced_succeeds
+  - cancelOrder_orderAlreadyDelivered_throwsException
+
+PaymentServiceTest (unit, ~4 tests) — mock PaymentRepository, OrderRepository
+  - processPayment_amountMatchesOrderTotal_marksSuccessAndConfirmsOrder
+  - processPayment_amountMismatch_throwsPaymentFailedException
+  - processPayment_orderAlreadyPaid_throwsException
+  - processPayment_codMethod_skipsGatewayValidation
+
+Integration Tests (~3-4 tests, @SpringBootTest with MockMvc + H2)
+  - AuthControllerTest: register then login end-to-end returns valid JWT
+  - OrderControllerIntegrationTest: full flow — create restaurant/menu item
+    (as owner) -> place order (as customer) -> process payment -> verify order
+    status transitions to CONFIRMED
+  - Security test: accessing /api/orders without JWT returns 401
+  - Security test: customer attempting to update another customer's order
+    returns 403
+
+Example Mockito pattern to include in the spec/code:
+  when(menuItemRepository.findById(id)).thenReturn(Optional.of(mockItem));
+  when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+  verify(orderRepository, times(1)).save(any(Order.class));
+
+--------------------------------------------------------------------------------
+9. APPLICATION CONFIG (application.yml — key entries)
+--------------------------------------------------------------------------------
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/food_delivery_db?useSSL=false&serverTimezone=UTC
+    username: root
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update       # use 'validate' in prod with Flyway/Liquibase
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc.batch_size: 20
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: 86400000
+
+--------------------------------------------------------------------------------
+10. STEP-BY-STEP BUILD ORDER (for Antigravity execution)
+--------------------------------------------------------------------------------
+1. Scaffold Spring Boot project (Spring Initializr deps: Web, JPA, MySQL Driver,
+   Security, Validation, Lombok, DevTools).
+2. Configure application.yml + MySQL connection; create schema via entities.
+3. Implement User entity + Role enum + UserRepository.
+4. Implement Spring Security config + JwtTokenProvider + JwtAuthenticationFilter
+   + CustomUserDetailsService.
+5. Implement AuthController (register/login) + test manually via Postman.
+6. Implement Restaurant + MenuItem entities, repositories, services, controllers.
+7. Implement Order + OrderItem entities, OrderService (placeOrder, updateStatus,
+   cancelOrder), OrderController.
+8. Implement Payment entity, PaymentService (processPayment), PaymentController.
+9. Implement GlobalExceptionHandler + custom exceptions + ApiResponse wrapper.
+10. Write unit tests for each service (Mockito) — aim for 15+ unit tests.
+11. Write integration tests (MockMvc + H2) — aim for 4-5 tests to hit 20+ total.
+12. Add Swagger/OpenAPI docs for all endpoints.
+13. Test full flow end-to-end against the React frontend.
+
+================================================================================
+END OF BACKEND SPECIFICATION
+================================================================================
